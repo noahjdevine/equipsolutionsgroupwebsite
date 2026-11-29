@@ -391,7 +391,10 @@ The approved model connection is `openai/gpt-6-luna` through the existing Gatewa
 verified in the live catalog November 1, 2026, with a $20 monthly AI
 budget on the dedicated shared Gateway key. `/api/guide` may interpret answers, ask followups and explain deterministic
 fit using validated job state and approved facts. The model cannot choose the unit,
-invent specs, prices, availability, lead times or territory, or send email. Render
+invent specs, prices, availability, lead times or territory, or send email. Yardley
+states the application’s provisional primary and at most one alternate in the
+conversation, with an explicit note that this is a potential fit and Paul will
+review the brief and reach out. Render
 critical model/spec/option/caveat content from application data. Use a small reviewed
 FAQ and structured lookup first; no vector RAG or live web search in release 1.
 Keep the scripted path usable when credentials are missing, generation fails or
@@ -409,8 +412,10 @@ The model selects approved fact IDs/questions and proposes evidence-backed job
 updates; the application writes the actual answer blocks, model comparisons,
 specifications and critical caveats. Do not restore a regex-only rephrase guard.
 
-Job state distinguishes unknown, customer-reported and proposed answers. Proposed
-answers cannot drive fitting until confirmed. Estimates are computed from inputs;
+Job state distinguishes unknown, customer-reported and proposed answers. A statement
+the visitor just made, backed by a quote from that message, is written into the brief
+as reported and can drive the potential fit. The summary stays editable. Inferred or
+unquoted values stay proposed and cannot drive fitting. Estimates are computed from inputs;
 browser-supplied calculated totals are rejected. Daily quantity is not a peak
 placement quantity. `prepareYardleyBrief` prepares the reviewed brief. Stage 5
 adds the version-2 `mixer-guide` submission envelope, bounded contact validation,
@@ -419,7 +424,10 @@ build after material changes to these modules.
 
 Guided mode remains the fallback. With AI available, the structured planner can
 interpret free text; it cannot emit arbitrary business claims or select a machine.
-In either mode, suggestions require visitor confirmation. Unrecognized text can
+In either mode, stated answers are applied immediately and the visitor can edit every
+summary row before sending. The conversation asks first for whatever is blocking a
+potential recommendation, then collects the remaining brief fields together, and the
+visitor can send with fields still open. Unrecognized text can
 stay in editable notes for Paul; factual questions and confirmed structured details
 are not automatically a full transcript in the brief. The summary and review share the same
 validated job state. Daily totals are preserved as notes when peak placement quantity

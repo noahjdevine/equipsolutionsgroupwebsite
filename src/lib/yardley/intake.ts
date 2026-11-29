@@ -1,5 +1,6 @@
 /** Scripted intake helpers. Text recognition proposes answers; it never confirms them. */
 import { applications } from '../../data/applications';
+import { fitJob } from '../../data/fit';
 import { MIX_TYPES, reported, parseYardleyJob, type YardleyJob, type MixType } from '../../data/yardley-job';
 import { mixerOptions } from '../../data/options';
 import { calculateVolume } from './volume';
@@ -12,9 +13,9 @@ export const STEP_TITLES: Record<IntakeStep, string> = {
   replenishment: 'Can you replenish materials?', setup: 'How will the operation run?', options: 'Anything the machine needs to carry?', air: 'What about air for the chopper?',
 };
 
-export function nextStep(job: YardleyJob, skipped: ReadonlySet<IntakeStep>): IntakeStep | undefined {
+function missingChecks(job: YardleyJob): [IntakeStep, boolean][] {
   const sprayed = reported(job.mixTypes)?.includes('shotcrete-gunite');
-  const checks: [IntakeStep, boolean][] = [
+  return [
     ['work', !reported(job.workTypes)], ['detail', !!reported(job.workTypes) && !reported(job.subtype)], ['mix', !reported(job.mixTypes)],
     ['process', !!sprayed && !reported(job.process)], ['feed', !!sprayed && !reported(job.feedSetup)],
     ['specification', !!reported(job.mixTypes)?.includes('other') && !reported(job.mixSpecification)],
@@ -25,7 +26,31 @@ export function nextStep(job: YardleyJob, skipped: ReadonlySet<IntakeStep>): Int
     ['options', job.requiredOptions.state === 'unknown'],
     ['air', !!reported(job.requiredOptions)?.includes('fiber-chopper') && reported(job.highVolumeAir) === undefined],
   ];
-  return checks.find(([step, missing]) => missing && !skipped.has(step))?.[0];
+}
+export function nextStep(job: YardleyJob, skipped: ReadonlySet<IntakeStep>): IntakeStep | undefined {
+  return missingChecks(job).find(([step, missing]) => missing && !skipped.has(step))?.[0];
+}
+
+const BLOCKING_STEPS: readonly IntakeStep[] = ['work', 'mix', 'process', 'specification', 'quantity'];
+function stepOpen(job: YardleyJob, skipped: ReadonlySet<IntakeStep>, step: IntakeStep): boolean {
+  return missingChecks(job).some(([id, missing]) => id === step && missing && !skipped.has(step));
+}
+/** Fields still worth collecting after a unit can be named. Skipped steps stay closed. */
+export function briefRemainder(job: YardleyJob, skipped: ReadonlySet<IntakeStep>): IntakeStep[] {
+  return missingChecks(job).filter(([step, missing]) => missing && !skipped.has(step) && !BLOCKING_STEPS.includes(step)).map(([step]) => step);
+}
+/**
+ * Ask first for whatever is blocking a potential recommendation, then mounting,
+ * then the remaining brief as one group. Checklist order is not the conversation.
+ */
+export function conversationFocus(job: YardleyJob, skipped: ReadonlySet<IntakeStep>): IntakeStep | 'rest' | undefined {
+  for (const step of BLOCKING_STEPS) if (stepOpen(job, skipped, step)) return step;
+  if (reported(job.mixTypes)?.includes('fiber-reinforced') && stepOpen(job, skipped, 'options')) return 'options';
+  const fit = fitJob(job);
+  if (!fit.primaryId && stepOpen(job, skipped, 'replenishment') && fit.questionIds.includes('replenishment')) return 'replenishment';
+  if (!fit.primaryId && stepOpen(job, skipped, 'pace') && fit.questionIds.some((id) => id === 'placement-window' || id === 'placement-rate')) return 'pace';
+  if (stepOpen(job, skipped, 'setup') && !reported(job.mounting)) return 'setup';
+  return briefRemainder(job, skipped).length ? 'rest' : undefined;
 }
 
 const numberFormat = new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 });

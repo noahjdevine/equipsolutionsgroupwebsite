@@ -7,7 +7,7 @@ import { applications } from './applications';
 import { fitModel, fitJob, type FitResult } from './fit';
 import { modelById, models } from './models';
 import { z } from 'zod';
-import { explainFit, REASON_COPY, CAVEAT_COPY, QUESTION_COPY } from './guide';
+import { explainFit, REASON_COPY, CAVEAT_COPY, QUESTION_COPY, POTENTIAL_FIT_NOTE } from './guide';
 import { MIX_TYPES, yardleyJobSchema, type MixType, type YardleyJob, type JobError } from './yardley-job';
 import { summaryRows, type SummaryRow } from '../lib/yardley/intake';
 import { calculateVolume } from '../lib/yardley/volume';
@@ -461,6 +461,7 @@ export function formatYardleyBrief(brief: YardleyBrief): string {
   lines.push('', `Notes: ${job.notes || 'None'}`, '', `Fit status: ${fit.status}`,
     `Provisional machine: ${fit.primaryId ? modelById(fit.primaryId)!.name : 'Pending clarification / configuration review'}`,
     `Alternate: ${fit.alternateId ? modelById(fit.alternateId)!.name : 'None yet'}`,
+    POTENTIAL_FIT_NOTE,
     '', 'Reasons:', ...fit.reasonIds.map((id) => REASON_COPY[id]),
     '', 'Qualifications:', ...fit.caveatIds.map((id) => CAVEAT_COPY[id]),
     '', 'Open questions:', ...fit.questionIds.map((id) => QUESTION_COPY[id]), ...job.openQuestions);

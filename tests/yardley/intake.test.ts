@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { emptyJob } from '../../src/data/yardley-job';
 import { fitJob } from '../../src/data/fit';
-import { applyJobPatch, confirmPatch, nextStep, proposeFromText, quantityLabel, summaryRows, type IntakeStep } from '../../src/lib/yardley/intake';
+import { applyJobPatch, briefRemainder, confirmPatch, conversationFocus, nextStep, proposeFromText, quantityLabel, summaryRows, type IntakeStep } from '../../src/lib/yardley/intake';
 
 test('typed job details remain proposals until explicitly confirmed', () => {
   const job = emptyJob();
@@ -50,6 +50,21 @@ test('a daily total stays in the brief when a separate peak placement quantity i
   const fullNotes = { ...job, notes: 'x'.repeat(2000) };
   assert.equal(applyJobPatch(fullNotes, { quantity: { kind: 'reported', yd3: 4, scope: 'placement' } }).ok, false);
   assert.equal(fullNotes.notes.length, 2000);
+});
+
+test('conversation asks for enough to recommend, then groups the remaining brief', () => {
+  assert.equal(conversationFocus(emptyJob(), new Set()), 'work');
+  const started = confirmPatch(emptyJob(), proposeFromText('I pour driveways with standard concrete, 3 cubic yards per placement.'))!;
+  assert.equal(conversationFocus(started, new Set()), 'setup');
+  started.mounting = { state: 'reported', value: 'either' };
+  assert.equal(conversationFocus(started, new Set()), 'rest');
+  assert.ok(briefRemainder(started, new Set()).includes('detail'));
+  assert.ok(briefRemainder(started, new Set()).includes('options'));
+  const answered = new Set<IntakeStep>(briefRemainder(started, new Set()));
+  assert.equal(conversationFocus(started, answered), undefined);
+  const fiber = confirmPatch(started, { mixTypes: { state: 'proposed', value: ['fiber-reinforced'] } })!;
+  fiber.requiredOptions = { state: 'unknown' };
+  assert.equal(conversationFocus(fiber, new Set()), 'options');
 });
 
 test('unknown remains a valid path to review without repeatedly asking skipped questions', () => {
