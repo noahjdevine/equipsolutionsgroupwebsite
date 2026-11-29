@@ -40,6 +40,9 @@ test('model-reported answers become pending proposals and cannot change the curr
   ] }) }) });
   assert.equal(reply.proposal.mixTypes?.state, 'proposed');
   assert.equal(reply.proposal.quantity?.kind, 'proposed');
+  assert.match(reply.reply, /750 L/);
+  assert.match(reply.reply, /potential fit from the published lineup/);
+  assert.match(reply.reply, /Paul will review what you’ve told me/);
   assert.equal(fitJob(request.job).primaryId, '327-k');
   const confirmed = confirmPatch(request.job, reply.proposal)!;
   assert.equal(fitJob(confirmed).primaryId, '750-l');
@@ -157,6 +160,25 @@ test('the model cannot invent comparisons or re-ask an explicitly skipped questi
   const reply = await converse(request, signal(), { config, planner: async () => ({ plan: plan({ comparisons: ['880-s'], question: 'quantity' }) }) });
   assert.doesNotMatch(reply.reply, /880 S/);
   assert.notEqual(reply.question, 'quantity');
+});
+
+test('a stated message names a potential unit while the unconfirmed job stays unchanged', async () => {
+  const request = input('I pour driveways with standard concrete, 3 cubic yards per placement.');
+  const reply = await converse(request, signal(), { config: { ...config, enabled: false } });
+  assert.equal(reply.mode, 'guided');
+  assert.equal(reply.question, 'setup');
+  assert.match(reply.reply, /327 K/);
+  assert.match(reply.reply, /I’ve added this to your brief/);
+  assert.match(reply.reply, /potential fit from the published lineup/);
+  assert.equal(reply.proposal.quantity?.kind, 'proposed');
+  assert.equal(fitJob(request.job).primaryId, undefined);
+});
+
+test('a known placement quantity does not reopen the dimension worksheet', async () => {
+  const request = input('We already have the yardage.');
+  request.job = knownJob();
+  const reply = await converse(request, signal(), { config, planner: async () => ({ plan: plan({ facts: ['slab-quantity'] }) }) });
+  assert.doesNotMatch(reply.reply, /specified thickness/);
 });
 
 test('unchanged extracted details are not presented as empty confirmation dialogs', () => {

@@ -2,12 +2,12 @@ import { applications } from '../data/applications';
 import { fitJob } from '../data/fit';
 import { CAVEAT_COPY, QUESTION_COPY, REASON_COPY } from '../data/guide';
 import { modelById, binDisplay, productionDisplay, mountLabel } from '../data/models';
-import { mixerOptions } from '../data/options';
+import { mixerOptions, type OptionId } from '../data/options';
 import { MIX_TYPES, emptyJob, parseYardleyJob, reported, type YardleyJob } from '../data/yardley-job';
 import { calculateVolume, type VolumeInput } from '../lib/yardley/volume';
-import { applyJobPatch, confirmPatch, formatQuantity, nextStep, quantityLabel, STEP_TITLES, summaryRows, type IntakeStep, type JobPatch } from '../lib/yardley/intake';
+import { applyJobPatch, briefRemainder, confirmPatch, conversationFocus, formatQuantity, quantityLabel, STEP_TITLES, summaryRows, type IntakeStep, type JobPatch } from '../lib/yardley/intake';
 import { ConversationTransport } from '../lib/yardley/transport';
-import { scriptedConversation } from '../lib/yardley/replies';
+import { recommendationCopy, scriptedConversation } from '../lib/yardley/replies';
 import type { ConversationInput, ConversationResponse } from '../data/yardley-conversation';
 import { briefRows, formatYardleyBrief } from '../data/lead';
 import { YardleyHandoff, HandoffError, type HandoffDraft } from '../lib/yardley/handoff';
@@ -55,7 +55,8 @@ export function startGuide(): void {
   let messages: { who: 'You' | 'Yardley'; text: string; sources?: ConversationResponse['sources'] }[] = [];
   type Checkpoint = { job: YardleyJob; skipped: IntakeStep[]; editing?: IntakeStep; messages: typeof messages };
   const history: Checkpoint[] = [];
-  const currentStep = () => editing ?? nextStep(job, skipped);
+  const currentStep = (): IntakeStep | 'rest' | undefined => editing ?? conversationFocus(job, skipped);
+  const askedStep = (): IntakeStep | null => { const step = currentStep(); return step && step !== 'rest' ? step : null; };
   const checkpoint = () => {
     history.push({ job: structuredClone(job), skipped: [...skipped], editing, messages: [...messages] });
     if (history.length > 24) history.shift();
@@ -89,22 +90,38 @@ export function startGuide(): void {
     if (!parsed.ok) { announce(parsed.errors.some((e) => e.field === 'notes') ? 'The brief notes are full. Shorten them in your summary so the daily total can be kept alongside this placement quantity.' : 'Please check that answer. Positive quantities and the stated units are required. Your saved details are still here.'); return false; }
     invalidateConversation();
     checkpoint();
-    if (markAnswered && currentStep()) skipped.add(currentStep()!);
+    const step = currentStep();
+    const remainder = markAnswered && step === 'rest' ? briefRemainder(job, skipped) : [];
+    if (markAnswered && step && step !== 'rest') skipped.add(step);
+    for (const id of remainder) skipped.add(id);
     if (patch.quantity && patch.quantity.kind !== 'unknown' && 'scope' in patch.quantity && patch.quantity.scope !== 'placement') skipped.delete('quantity');
+    const before = job;
     job = parsed.job;
     editing = undefined;
     pending = undefined;
     pendingText = '';
     review.hidden = true;
     say('You', userLine);
-    say('Yardley', reply);
+    say('Yardley', withRecommendation(before, job, reply));
     render();
     focusQuestion();
     return true;
   }
+  function withRecommendation(before: YardleyJob, after: YardleyJob, lead: string): string {
+    const previous = fitJob(before);
+    const next = fitJob(after);
+    const changed = previous.primaryId !== next.primaryId || previous.alternateId !== next.alternateId
+      || (next.status === 'configuration-review' && previous.status !== next.status);
+    const recommendation = changed ? recommendationCopy(after) : undefined;
+    return recommendation ? `${lead}\n\n${recommendation}` : lead;
+  }
   function skip(): void {
     const step = currentStep();
     if (!step) return;
+    if (step === 'rest') {
+      commit({}, 'I’m not sure about the rest of these.', 'No problem. I’ll leave those open for Paul. You can send the brief as it stands.');
+      return;
+    }
     // Editing an answer to unknown must remove the old value, not just hide its question.
     const clear: Record<IntakeStep, JobPatch> = {
       work: { workTypes: { state: 'unknown' } }, detail: { subtype: { state: 'unknown' } },
@@ -131,7 +148,7 @@ export function startGuide(): void {
     exchange.replaceChildren();
     if (!messages.length) {
       const intro = node('div', '', 'yardley-message');
-      intro.append(node('span', 'Yardley', 'yardley-label'), node('p', 'A driveway crew and a bridge crew need different things. Let’s start with yours. Pick a few answers, type a little, or do both.'));
+      intro.append(node('span', 'Yardley', 'yardley-label'), node('p', 'A driveway crew and a bridge crew need different things. Tell me about the work, or use the choices below. When there’s enough to go on, I’ll name a potential machine. Paul reviews it and reaches out.'));
       exchange.append(intro);
     } else {
       const transcript = node('details', '', 'yardley-earlier');
@@ -211,7 +228,7 @@ export function startGuide(): void {
     const actions = node('div', '', 'yardley-answer-actions');
     const submit = node('button', text, 'btn');
     submit.type = 'submit';
-    actions.append(submit, button('I’m not sure yet', skip));
+    actions.append(submit, button('I’m not sure yet', skip), button('Review my job brief', showReview));
     form.append(actions);
   }
   function multiChoice<T extends string>(choices: readonly { value: T; label: string; help?: string }[], initial: readonly T[], save: (selected: T[]) => void, allowEmpty = false): void {
@@ -315,16 +332,85 @@ export function startGuide(): void {
     drawDimensions();
     formActions(form, 'Use this quantity →');
   }
+  function renderRest(steps: readonly IntakeStep[]): void {
+    question.append(node('p', 'Leave blank whatever you don’t know. I’ll keep those open for Paul, and you can send the brief whenever you want.'));
+    let detail: HTMLInputElement | undefined;
+    let feed: HTMLInputElement | undefined;
+    let minutes: HTMLInputElement | undefined;
+    let rate: HTMLInputElement | undefined;
+    let replenishment: HTMLSelectElement | undefined;
+    let mount: HTMLSelectElement | undefined;
+    let chassis: HTMLSelectElement | undefined;
+    let week: HTMLSelectElement | undefined;
+    let timeline: HTMLSelectElement | undefined;
+    let air: HTMLSelectElement | undefined;
+    const selected = new Set<OptionId>();
+    const form = formFor(() => {
+      const patch: JobPatch = {};
+      if (detail?.value.trim()) patch.subtype = answer(detail.value.trim());
+      if (feed?.value.trim()) patch.feedSetup = answer(feed.value.trim());
+      if (minutes?.value) patch.placementWindowMinutes = answer(Number(minutes.value));
+      if (rate?.value) patch.requiredRateYd3Hr = answer(Number(rate.value));
+      if (replenishment?.value) patch.replenishment = answer(replenishment.value as 'yes' | 'no');
+      if (air?.value) patch.highVolumeAir = answer(air.value === 'yes');
+      if (mount?.value) patch.mounting = answer(mount.value as 'trailer' | 'truck' | 'either');
+      if (chassis?.value) patch.existingChassis = answer(chassis.value === 'yes');
+      if (week?.value) patch.weeklyUse = answer(week.value as '1-2' | '3-5' | '6-10' | '10-plus');
+      if (timeline?.value) patch.timeline = answer(timeline.value as 'immediate' | '1-3-mo' | '3-6-mo' | 'researching');
+      if (selected.size) patch.requiredOptions = answer([...selected]);
+      const filled = Object.keys(patch).length > 0;
+      commit(patch, filled ? 'A few more details for the brief.' : 'That’s enough for now.', filled ? 'Those are in your brief. Paul can work with whatever is still open.' : 'You can send the brief as it stands, or add a note for Paul.');
+    });
+    if (steps.includes('detail')) { detail = inputField(form, 'Main job or project detail', 'subtype', '', 'text'); detail.maxLength = 200; }
+    if (steps.includes('feed')) feed = inputField(form, 'Pump / gun / feed setup', 'feed', '', 'text');
+    if (steps.includes('pace')) {
+      const paceGrid = node('div', '', 'yardley-input-grid');
+      minutes = inputField(paceGrid, 'Placement window (minutes, if known)', 'minutes', '', 'number');
+      rate = inputField(paceGrid, 'Required rate (yd³/hr, if specified)', 'rate', '', 'number');
+      form.append(paceGrid);
+    }
+    if (steps.includes('replenishment')) replenishment = selectField(form, 'Can you replenish materials?', 'replenishment', [['', 'Not sure'], ['yes', 'Yes, we can replenish'], ['no', 'No replenishment planned']]);
+    if (steps.includes('setup')) {
+      const setupGrid = node('div', '', 'yardley-input-grid');
+      if (!reported(job.mounting)) mount = selectField(setupGrid, 'Mounting preference', 'mount', [['', 'Not sure'], ['either', 'Either approach works'], ['trailer', 'Towable / trailer'], ['truck', 'Truck-mounted']]);
+      if (reported(job.existingChassis) === undefined) chassis = selectField(setupGrid, 'Already have a truck chassis?', 'chassis', [['', 'Not sure'], ['yes', 'Yes · suitability to review'], ['no', 'No']]);
+      if (!reported(job.weeklyUse)) week = selectField(setupGrid, 'Placements per week', 'week', [['', 'Not sure'], ['1-2', '1–2'], ['3-5', '3–5'], ['6-10', '6–10'], ['10-plus', 'More than 10']]);
+      if (!reported(job.timeline)) timeline = selectField(setupGrid, 'When are you looking to buy?', 'timeline', [['', 'Not sure'], ['immediate', 'As soon as practical'], ['1-3-mo', '1–3 months'], ['3-6-mo', '3–6 months'], ['researching', 'Researching']]);
+      if (setupGrid.childElementCount) form.append(setupGrid);
+    }
+    if (steps.includes('air')) air = selectField(form, 'High-volume air for a fiber chopper?', 'air', [['', 'Not sure'], ['yes', 'High-volume air will be available'], ['no', 'High-volume air is not available']]);
+    if (steps.includes('options')) {
+      const group = node('div', '', 'yardley-choices');
+      group.setAttribute('role', 'group');
+      group.setAttribute('aria-label', 'Anything the machine needs to carry?');
+      for (const option of mixerOptions) {
+        const choice = button('', () => {
+          if (selected.has(option.id)) selected.delete(option.id); else selected.add(option.id);
+          choice.setAttribute('aria-pressed', String(selected.has(option.id)));
+        }, 'yardley-choice');
+        choice.append(node('span', option.name));
+        choice.setAttribute('aria-pressed', 'false');
+        group.append(choice);
+      }
+      form.append(node('p', 'Anything the machine needs to carry? Leave this alone if you’re not sure.'), group);
+    }
+    formActions(form, 'Add these to my brief');
+  }
   function renderQuestion(): void {
     question.replaceChildren();
     if (pending) { renderPending(); return; }
     const step = currentStep();
-    const title = node('h2', step ? STEP_TITLES[step] : 'That’s a useful start.', 'yardley-question-title');
+    const titleText = editing ? STEP_TITLES[editing] : step === 'rest' ? 'Anything else for the brief?' : !messages.length && step ? STEP_TITLES[step] : step ? 'Or answer here' : 'That’s a useful start.';
+    const title = node('h2', titleText, 'yardley-question-title');
     title.id = 'yardley-current-question';
     title.tabIndex = -1;
     question.append(title);
+    if (step === 'rest') { renderRest(briefRemainder(job, skipped)); return; }
     if (!step) {
-      question.append(node('p', 'You don’t need every answer to speak with Paul. Review what we know, see the comparison, or change a detail in your summary.'));
+      const fit = fitJob(job);
+      question.append(node('p', fit.primaryId
+        ? 'This brief is ready to send. The machine above is a potential fit. Paul will review it and reach out to help you land on the right one.'
+        : 'You can send what we have. Paul can work from the open questions.'));
       const actions = node('div', '', 'yardley-answer-actions');
       actions.append(button('See my starting point ↓', () => {
         get('[data-results]').hidden = false;
@@ -362,7 +448,7 @@ export function startGuide(): void {
           : step === 'air' ? { highVolumeAir: answer(value === 'yes') } : { replenishment: answer(value as 'yes' | 'no') };
         commit(patch, label, step === 'process' && value === 'dry-gunite' ? 'We’ll keep this as a configuration review. I won’t infer dry-gunite compatibility from the published mixer figures.' : 'Added to your brief. Paul will review the equipment and logistics with you.');
       }, 'yardley-choice'));
-      question.append(group, button('I’m not sure yet', skip));
+      question.append(group, button('I’m not sure yet', skip), button('Review my job brief', showReview));
     } else if (step === 'feed' || step === 'specification') {
       question.append(node('p', step === 'feed' ? 'Give the pump or gun make/model and feed arrangement if you know them. It’s fine to leave this for Paul.' : 'Use the material name or requirement from the project documents. We won’t infer a mix design.'));
       const form = formFor(() => commit(step === 'feed' ? { feedSetup: answer(text.value.trim()) } : { mixSpecification: answer(text.value.trim()) }, text.value.trim(), 'Saved for the configuration discussion with Paul.'));
@@ -413,11 +499,10 @@ export function startGuide(): void {
   }
   function renderResults(): void {
     const fit = fitJob(job);
-    const visible = !!reported(job.workTypes) && !!reported(job.mixTypes) && job.quantity.kind !== 'unknown' || !currentStep() || !review.hidden;
-    get('[data-results]').hidden = !visible;
+    get('[data-results]').hidden = !fit.primaryId && review.hidden;
     get('[data-fit-status]').textContent = fit.status === 'configuration-review'
       ? fit.primaryId ? 'A base machine to discuss. Paul must review the required configuration before this is a workable setup.' : 'This needs Paul’s configuration review before naming a machine.'
-      : fit.primaryId ? 'A provisional fit, with details to confirm.' : 'A few details are still open. That’s a valid starting point for Paul.';
+      : fit.primaryId ? 'A potential fit from the published lineup. Paul will review this and reach out to help you land on the right machine.' : 'A few details are still open. That’s a valid starting point for Paul.';
     const reasons = get('[data-reasons]');
     reasons.replaceChildren();
     if (fit.primaryId) {
@@ -551,22 +636,25 @@ export function startGuide(): void {
     setBusy(false);
     retryInput = ['ok', 'session-limit', 'context-limit'].includes(response.reason) ? undefined : input;
     get('[data-retry-reply]').hidden = !retryInput;
-    pending = Object.keys(response.proposal).length ? response.proposal : undefined;
-    pendingText = input.message;
-    if (!pending) editing = response.question ?? undefined;
+    const applied = Object.keys(response.proposal).length ? confirmPatch(job, response.proposal) : undefined;
+    if (applied) { job = applied; editing = undefined; }
+    else editing = undefined;
+    pending = undefined;
+    pendingText = '';
     say('Yardley', response.reply, response.sources);
     const saved = !response.saveMessage || saveNote(input.message);
     review.hidden = true;
     render();
     get('[data-ai-mode]').textContent = response.mode === 'ai' ? 'AI mixer guide · connected' : 'AI mixer guide · guided mode';
     get('[data-connection-note]').textContent = response.mode === 'ai'
-      ? 'AI helps interpret your message. Confirm suggested details before they affect your fit.'
+      ? 'What you state goes straight into the brief. You can change any row in the summary, and you can send before every detail is filled in.'
       : response.reason === 'budget' ? 'AI has reached its spending limit. The guided choices and approved answers still work.'
         : response.reason === 'session-limit' ? 'This conversation has reached its AI turn limit. Continue with the guided choices or review your brief.'
           : response.reason === 'context-limit' ? 'The message and job history are too long for an AI reply. Continue with the guided choices or review your brief.'
           : 'AI is unavailable right now. Your answers are still here; the guided choices and approved answers still work.';
     focusQuestion();
-    announce(saved ? pending ? 'Check the suggested details before confirming.' : 'Reply ready. Your job details are still editable.' : 'Reply ready. The notes are full; this message is in the recent conversation.');
+    if (!applied && Object.keys(response.proposal).length) announce('I couldn’t save one of those details. Your current answers are still here.');
+    else announce(saved ? 'Reply ready. What you stated is in the brief, and you can change any row in the summary.' : 'Reply ready. The notes are full; this message is in the recent conversation.');
   }
 
   composer.addEventListener('submit', (event) => {
@@ -585,7 +673,7 @@ export function startGuide(): void {
     const input: ConversationInput = {
       version: 2, requestId: crypto.randomUUID(), job: structuredClone(job), message: text,
       history: messages.slice(-6).map((message) => ({ role: message.who === 'You' ? 'user' : 'assistant', text: message.text.slice(0, 900) })),
-      skipped: [...skipped], step: currentStep() ?? null,
+      skipped: [...skipped], step: askedStep(),
     };
     messageInput.value = '';
     say('You', text);
@@ -605,7 +693,7 @@ export function startGuide(): void {
   });
   get('[data-retry-reply]').addEventListener('click', () => {
     if (transport.busy || !retryInput) return;
-    const input = { ...retryInput, requestId: crypto.randomUUID(), job: structuredClone(job), skipped: [...skipped], step: currentStep() ?? null };
+    const input = { ...retryInput, requestId: crypto.randomUUID(), job: structuredClone(job), skipped: [...skipped], step: askedStep() };
     void requestReply(input);
   });
   messageInput.addEventListener('keydown', (event) => {

@@ -1,6 +1,7 @@
 ---
 import BaseLayout from '../layouts/BaseLayout.astro';
 import CtaBand from '../components/CtaBand.astro';
+import { POTENTIAL_FIT_NOTE } from '../data/guide';
 import { PREFERRED_CONTACT, PREFERRED_LANGUAGE } from '../data/lead';
 ---
 <BaseLayout title="Yardley — work out your mixer fit | Equip Solutions Group" description="Talk through the work, compare provisional StarMix options and prepare a job brief for Paul. No yardage? Start with what you know.">
@@ -9,7 +10,7 @@ import { PREFERRED_CONTACT, PREFERRED_LANGUAGE } from '../data/lead';
       <div class="yardley-intro">
         <div class="yardley-identity"><span class="yardley-mark" aria-hidden="true">Y<span>/</span></span><p class="yardley-label">Yardley <span data-ai-mode>AI mixer guide</span></p></div>
         <h1>Let’s talk concrete.</h1>
-        <p>Tell me what you build. We’ll work out the details, compare a starting point, and get your questions ready for Paul.</p>
+        <p>Tell me what you build. I’ll put what you say into a brief and name a potential machine when there’s enough to go on. Paul reviews it and reaches out.</p>
         <div class="yardley-intro-meta"><span>No model numbers needed.</span><a href="tel:+15157200800">Rather talk? Call Paul ↗</a></div>
       </div>
       <noscript><p class="yardley-notice">Turn on JavaScript for the guided questions, or <a href="/contact/">request a quote</a> and tell Paul what you know.</p></noscript>
@@ -24,7 +25,7 @@ import { PREFERRED_CONTACT, PREFERRED_LANGUAGE } from '../data/lead';
             <div class="yardley-composer-row"><textarea id="yardley-message" name="message" rows="2" maxlength="2000" placeholder="“I’m starting with driveways and patios…”" aria-describedby="yardley-text-help"></textarea><button class="btn" type="submit">Send <span aria-hidden="true">↗</span></button></div>
             <div class="yardley-reply-actions"><button class="yardley-text-button" type="button" data-cancel-reply hidden>Cancel reply</button><button class="yardley-text-button" type="button" data-retry-reply hidden>Retry AI reply</button></div>
             <p id="yardley-text-help">Ask a question or describe the work. AI uses your messages and job details to help with this conversation. Enter sends; Shift + Enter adds a line.</p>
-            <p data-connection-note>Confirm suggested details before they affect the comparison. Guided choices are always available.</p>
+            <p data-connection-note>What you state goes straight into the brief. You can change any row in the summary, and you can send before every detail is filled in.</p>
           </form>
           <p class="yardley-status" data-status role="status" aria-live="polite" aria-atomic="true"></p>
         </div>
@@ -37,7 +38,7 @@ import { PREFERRED_CONTACT, PREFERRED_LANGUAGE } from '../data/lead';
         </aside>
       </div>
       <section class="yardley-results" data-results hidden aria-labelledby="yardley-results-title">
-        <div class="yardley-section-head"><div><p class="eyebrow">The starting point</p><h2 id="yardley-results-title" tabindex="-1">Fit the machine to the work.</h2></div><p>Published figures help narrow the field. Paul confirms the machine and configuration on the written quote.</p></div>
+        <div class="yardley-section-head"><div><p class="eyebrow">The starting point</p><h2 id="yardley-results-title" tabindex="-1">Fit the machine to the work.</h2></div><p>{POTENTIAL_FIT_NOTE}</p></div>
         <p class="yardley-fit-status" data-fit-status></p><div data-reasons></div><div class="yardley-models" data-models></div><p class="yardley-comparison" data-comparison hidden></p><div class="yardley-qualifications" data-qualifications></div>
       </section>
       <section class="yardley-review" data-review-panel hidden aria-labelledby="yardley-review-title">

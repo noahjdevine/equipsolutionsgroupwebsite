@@ -46,6 +46,12 @@ the Stage 6 PR. Merge and final production release/activation remain open.
 Global Production AI stays disabled until final release verification.
 Evidence is recorded in [the verification log](yardley-verification.md).
 
+November 29, 2026: the guide conversation applies quoted visitor statements immediately,
+names the deterministic primary and at most one alternate as a potential fit, and
+keeps the disclaimer that Paul reviews the brief and reaches out. Remaining brief
+fields are still collected, grouped after the recommendation, and the visitor can
+send with fields open. The model still does not choose the unit.
+
 Work in this order, with a reviewable diff and relevant checks at each stage.
 Preserve the existing uncommitted Cursor work; do not reset or replace it wholesale.
 Update this checklist with completed work, actual filenames, checks and outstanding

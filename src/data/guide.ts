@@ -2,6 +2,8 @@
 import type { FitResult, QuestionId, CaveatId, ReasonId, GuideAnswers } from './fit';
 import { modelById } from './models';
 
+export const POTENTIAL_FIT_NOTE = 'This is a potential fit from the published lineup, not a final selection. Paul will review what you’ve told me and reach out to help you land on the right machine and configuration.';
+
 export const QUESTION_COPY: Record<QuestionId, string> = {
   'job-details': 'Please check the job details, or send what you know to Paul.',
   work: 'What kinds of work will you use the mixer for?',
