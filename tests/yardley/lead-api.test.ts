@@ -58,6 +58,46 @@ test('provider idempotency conflicts remain actionable failures rather than fake
     assert.equal(response.status, 409);assert.equal((await response.json()).ok, false);
   }
 });
+
+test('both website forms send the accepted email context to CRM with a stable reference', async () => {
+  const synced: Parameters<NonNullable<LeadDependencies['sync']>>[0][] = [];
+  const references: Array<string | undefined> = [];
+  const route = createLeadRoute({
+    send: async (_mail, options) => {
+      references.push(options.idempotencyKey);
+      return { data: { id: 'provider-id' } };
+    },
+    sync: async (inquiry) => { synced.push(inquiry); },
+  });
+  const quote = { ...contact, ...legacyMixer, submissionId: randomUUID() };
+  const guide = { ...input(), contact: { ...contact, email: '', phone: '+1 515 555 0100', preferredContact: 'whatsapp', preferredLanguage: 'es' } };
+  assert.equal((await post(route, quote)).status, 200);
+  assert.equal((await post(route, quote)).status, 200);
+  const response = await (await post(route, guide)).json();
+
+  assert.deepEqual(references, [`quote/${quote.submissionId}`, `quote/${quote.submissionId}`, `yardley/${guide.submissionId}`]);
+  assert.deepEqual(synced[0], synced[1]);
+  assert.equal(synced[0].source, 'quote-form');
+  assert.ok(synced[0].brief.includes(quote.submissionId));
+  assert.equal(synced[2].source, 'mixer-guide');
+  assert.equal(synced[2].email, '');
+  assert.equal(synced[2].brief, response.receipt.text);
+  assert.match(synced[2].brief, /Preferred language: Spanish/);
+});
+
+test('CRM failure preserves accepted mail and an unaccepted email never syncs', async (t) => {
+  const log = t.mock.method(console, 'error', () => {});
+  let syncAttempts = 0;
+  const sync = async () => { syncAttempts++; throw new Error('provider text must stay private'); };
+  const failed = await post(createLeadRoute({ send: async () => ({ error: {} }), sync }), input());
+  assert.equal(failed.status, 502);
+  assert.equal(syncAttempts, 0);
+  const accepted = await post(createLeadRoute({ send: async () => ({ data: { id: 'provider-id' } }), sync }), input());
+  assert.equal(accepted.status, 200);
+  assert.equal((await accepted.json()).receipt.messageId, 'provider-id');
+  assert.equal(syncAttempts, 1);
+  assert.doesNotMatch(JSON.stringify(log.mock.calls[0].arguments), /provider text/);
+});
 test('missing key, provider rejection, thrown error, missing provider ID and timeout cannot produce success', async () => {
   assert.equal((await post(createLeadRoute(), input())).status, 503);
   for (const send of [async () => ({ error: { name: 'application_error' } }), async () => { throw new Error('transport'); }, async () => ({ data: null })]) {

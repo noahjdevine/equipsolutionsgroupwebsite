@@ -92,6 +92,8 @@
     var live = form.querySelector('.form-live');
     var submit = form.querySelector('[data-submit]');
     var branches = Array.prototype.slice.call(form.querySelectorAll('[data-branch]'));
+    var lastPayload;
+    var submissionId;
 
     function selectedIntent() {
       var checked = form.querySelector('[name="intent"]:checked');
@@ -190,10 +192,16 @@
         submit.disabled = true;
         submit.setAttribute('aria-busy', 'true');
       }
+      var payload = payloadFromForm();
+      var snapshot = JSON.stringify(payload);
+      if (snapshot !== lastPayload) {
+        lastPayload = snapshot;
+        submissionId = window.crypto && window.crypto.randomUUID ? window.crypto.randomUUID() : undefined;
+      }
       fetch('/api/lead', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-        body: JSON.stringify(payloadFromForm()),
+        body: JSON.stringify(Object.assign(payload, { submissionId: submissionId })),
       })
         .then(function (res) {
           return res.json().then(function (body) {
