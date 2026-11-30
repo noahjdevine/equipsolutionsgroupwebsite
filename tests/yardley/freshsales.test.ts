@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { createFreshsalesSync, FreshsalesSyncError, type WebsiteInquiry } from '../../src/lib/yardley/freshsales';
 
 const workspace = 'https://example.myfreshworks.com/crm/sales';
@@ -26,9 +26,10 @@ test('an email-free inquiry creates a deal linked to the company and contact', a
   assert.deepEqual(requests.map((request) => request.path), [
     '/crm/sales/api/sales_accounts/upsert', '/crm/sales/api/contacts/upsert', '/crm/sales/api/deals',
   ]);
+  const externalId = `esg-web-phone-${createHash('sha256').update('+15155550100').digest('hex')}`;
   assert.deepEqual(requests[1].body, {
-    unique_identifier: { mobile_number: '+15155550100' },
-    contact: { first_name: 'Test', last_name: 'Customer', mobile_number: '+15155550100' },
+    unique_identifier: { external_id: externalId },
+    contact: { first_name: 'Test', last_name: 'Customer', mobile_number: '+15155550100', external_id: externalId },
   });
   assert.deepEqual(requests[2].body, {
     deal: {

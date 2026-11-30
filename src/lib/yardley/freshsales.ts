@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { z } from 'zod';
 
 const TIMEOUT_MS = 4_500;
@@ -60,13 +61,19 @@ export function createFreshsalesSync(key: string, workspace: string, ownerId?: n
     const mobile = digits.length === 10 ? `+1${digits}`
       : digits && (inquiry.phone.startsWith('+') || (digits.length === 11 && digits.startsWith('1'))) ? `+${digits}`
       : digits;
+    // Mobile can be non-unique in Freshsales. Use its unique external ID for
+    // email-free website contacts without changing the workspace's Mobile rules.
+    if (!email && !mobile) throw new FreshsalesSyncError('contact-identity');
+    const externalId = email ? undefined
+      : `esg-web-phone-${createHash('sha256').update(mobile).digest('hex')}`;
     const contact = await post('contacts/upsert', {
-      unique_identifier: email ? { emails: email } : { mobile_number: mobile },
+      unique_identifier: externalId ? { external_id: externalId } : { emails: email },
       contact: {
         first_name: firstName,
         ...(lastName ? { last_name: lastName } : {}),
         ...(email ? { email } : {}),
         ...(mobile ? { mobile_number: mobile } : {}),
+        ...(externalId ? { external_id: externalId } : {}),
       },
     }, contactResult);
 
